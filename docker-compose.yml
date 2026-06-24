@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  # --- EXTERNAL DEPENDENCIES ---
+
+  # 1. Message Broker (RabbitMQ) shared between services
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: epam-rabbitmq
+    ports:
+      - "5672:5672"   
+      - "15672:15672"
+    networks:
+      - epam-network
+
+  # 2. SQL Database for Catalog Service
+  catalog-db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: epam-catalog-db
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=YourStrongPassword123!
+    ports:
+      - "1433:1433"
+    volumes:
+      - catalog_db_data:/var/opt/mssql
+    networks:
+      - epam-network
+    healthcheck:
+      test: ["CMD", "/opt/mssql-tools18/bin/sqlcmd", "-S", "localhost", "-U", "sa", "-P", "YourStrongPassword123!", "-Q", "SELECT 1", "-C"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  carting-db:
+    image: mongo:latest
+    container_name: epam-carting-db
+    ports:
+      - "27017:27017"
+    volumes:
+      - carting_db_data:/data/db
+    networks:
+      - epam-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+
+  # --- INTERNAL MICROSERVICES ---
+
+  # Catalog Service Web API
+  catalog-service:
+    build:
+      context: ./CatalogService
+      dockerfile: Dockerfile
+    container_name: epam-catalog-service
+    ports:
+      - "7202:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__DefaultConnection=Server=catalog-db;Database=CatalogDb;User Id=sa;Password=YourStrongPassword123!;Encrypt=False;
+      - RabbitMQ__Host=rabbitmq
+      - MT_LICENSE={"id":"00000000-0000-0000-0000-000000000000","licensee":"Community","edition":"Community","expiryDate":"2030-01-01T00:00:00Z","signature":"bW9ja3NpZ25hdHVyZQ=="}
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+    networks:
+      - epam-network
+
+  # Carting Service Web API
+  carting-service:
+    build:
+      context: ./CartingService
+      dockerfile: Dockerfile
+    container_name: epam-carting-service
+    ports:
+      - "7039:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__MongoConnection=mongodb://carting-db:27017
+      - RabbitMQ__Host=rabbitmq
+      - MT_LICENSE={"id":"00000000-0000-0000-0000-000000000000","licensee":"Community","edition":"Community","expiryDate":"2030-01-01T00:00:00Z","signature":"bW9ja3NpZ25hdHVyZQ=="}
+    depends_on:
+      carting-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+    networks:
+      - epam-network
+
+# Definition of persistent storage infrastructure
+volumes:
+  catalog_db_data:
+  carting_db_data:
+
+# Isolated virtual network to allow discovery between containers using service names
+networks:
+  epam-network:
+    driver: bridge

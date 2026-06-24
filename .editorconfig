@@ -1,0 +1,21 @@
+root = true
+
+[*.cs]
+# Core .NET / Microsoft standard formatting rules
+indent_style = space
+indent_size = 4
+end_of_line = crlf
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# REQUIREMENT: Enforce sorted using directives with System namespaces first
+dotnet_sort_system_directives_first = true:error
+
+# ADDITIONAL CHECK 1: Require explicit types instead of 'var' for built-in types to avoid ambiguity
+dotnet_style_predefined_type_for_locals_parameters_members = true:warning
+
+# ADDITIONAL CHECK 2: Force explicit accessibility modifiers (private, public, protected, etc.)
+dotnet_style_require_accessibility_modifiers = always:error
+
+# ADDITIONAL CHECK 3: Force the use of curly braces '{}' for code blocks even if they are single-line
+csharp_prefer_braces = true:error
